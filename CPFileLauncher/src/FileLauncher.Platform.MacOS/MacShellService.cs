@@ -96,7 +96,32 @@ internal sealed class MacShellService : IShellService
     public LaunchResult OpenTerminal(string directory)
     {
         if (!Directory.Exists(directory)) return LaunchResult.Fail(LaunchFailure.NotFound, directory);
-        return RunOpen(["-a", "Terminal", directory]);
+        var result = RunOpen(["-a", "Terminal", directory]);
+        if (result.Success) ActivateTerminal();
+        return result;
+    }
+
+    /// <summary>
+    /// macOS 14+ は協調的アクティベーションのため、自アプリ（盤面）から open しただけでは Terminal が前面に来ない。
+    /// Windows と同じく開いたターミナルへフォーカスを移すため、自アプリから譲ってから activate する。
+    /// </summary>
+    private static void ActivateTerminal()
+    {
+        try
+        {
+            using var _ = AutoreleasePool.Push();
+            nint apps = Send(Class("NSRunningApplication"), Sel("runningApplicationsWithBundleIdentifier:"), NSString("com.apple.Terminal"));
+            nint app = apps == 0 ? 0 : Send(apps, Sel("firstObject"));
+            if (app == 0) return;
+            nint nsApp = SharedApplication;
+            if (RespondsTo(nsApp, "yieldActivationToApplication:")) SendVoid(nsApp, Sel("yieldActivationToApplication:"), app);
+            if (RespondsTo(app, "activate")) SendRetBool(app, Sel("activate"));
+            else SendRetBoolLong(app, Sel("activateWithOptions:"), 2); // NSApplicationActivateIgnoringOtherApps
+        }
+        catch (Exception ex)
+        {
+            Trace.WriteLine($"[finder] Terminal の前面化に失敗: {ex.Message}");
+        }
     }
 
     /// <summary>Finder エイリアスなら解決先を返す。シンボリックリンクは解決しない（SPEC §5.1）。</summary>
