@@ -155,12 +155,19 @@ public sealed class SharpHookInputService : IInputHookService, IHotkeyService, I
             if (e.IsEventSimulated) return;
             var modifier = ToModifierKey(e.Data.KeyCode);
             string key = KeyName(e.Data.KeyCode);
+            long now = e.EventTime.Ticks / TimeSpan.TicksPerMillisecond;
             // Windows の非同期状態はフック中の当該イベントをまだ反映しないため、現在のキーは照合しない。
             ReconcileDoubleTap(key);
             _nativeKeyCodes[key] = e.Data.RawCode;
             if (modifier is { } m) _modifiers.Update(m, true);
-            _doubleTap.OnKey(KeyName(e.Data.KeyCode), modifier, true, e.EventTime.Ticks / TimeSpan.TicksPerMillisecond);
-            _historyDoubleTap.OnKey(KeyName(e.Data.KeyCode), modifier, true, e.EventTime.Ticks / TimeSpan.TicksPerMillisecond);
+            _doubleTap.OnKey(key, modifier, true, now);
+            _historyDoubleTap.OnKey(key, modifier, true, now);
+            if (IsToggleOnlyKey(e))
+            {
+                // 離上が来ない（または OS の押下状態が戻らない）IME 切替キーは、押下だけで即離上として扱う。
+                _doubleTap.OnKey(key, modifier, false, now);
+                _historyDoubleTap.OnKey(key, modifier, false, now);
+            }
             if (modifier is not null) return;
             if (_capturedKeys.Contains(KeyName(e.Data.KeyCode))) { e.SuppressEvent = true; return; }
             if (_capture is { } capture)
@@ -189,8 +196,10 @@ public sealed class SharpHookInputService : IInputHookService, IHotkeyService, I
             if (e.IsEventSimulated) return;
             var modifier = ToModifierKey(e.Data.KeyCode);
             if (modifier is { } m) _modifiers.Update(m, false);
-            bool tapped = _doubleTap.OnKey(KeyName(e.Data.KeyCode), modifier, false, e.EventTime.Ticks / TimeSpan.TicksPerMillisecond);
-            bool historyTapped = _historyDoubleTap.OnKey(KeyName(e.Data.KeyCode), modifier, false, e.EventTime.Ticks / TimeSpan.TicksPerMillisecond);
+            string key = KeyName(e.Data.KeyCode);
+            long now = e.EventTime.Ticks / TimeSpan.TicksPerMillisecond;
+            bool tapped = _doubleTap.OnKey(key, modifier, false, now);
+            bool historyTapped = _historyDoubleTap.OnKey(key, modifier, false, now);
             if (tapped) DoubleTapped?.Invoke(Stopwatch.GetTimestamp());
             else if (historyTapped) HistoryTriggered?.Invoke(null, Stopwatch.GetTimestamp());
             if (modifier is not null) return;
@@ -258,8 +267,9 @@ public sealed class SharpHookInputService : IInputHookService, IHotkeyService, I
     private void ReconcileDoubleTap(string currentKey)
     {
         if (_isKeyPressed is null && _isButtonPressed is null) return;
+        // 照会できるコードが無いキーを押下扱いにすると、離上の欠落で二度押しが恒久的に止まるため解放扱いにする。
         bool KeyPressed(string key) => key == currentKey || _isKeyPressed is null
-            || !_nativeKeyCodes.TryGetValue(key, out ushort code) || code == 0 || _isKeyPressed(code);
+            || (_nativeKeyCodes.TryGetValue(key, out ushort code) && code != 0 && _isKeyPressed(code));
         bool ButtonPressed(InputButton button) => _isButtonPressed?.Invoke(button) ?? true;
         _doubleTap.ReconcilePressedInputs(KeyPressed, ButtonPressed);
         _historyDoubleTap.ReconcilePressedInputs(KeyPressed, ButtonPressed);
@@ -300,6 +310,13 @@ public sealed class SharpHookInputService : IInputHookService, IHotkeyService, I
         var s = k.ToString();
         return s.StartsWith("Vc", StringComparison.Ordinal) ? s[2..] : s;
     }
+
+    /// <summary>
+    /// Windows の日本語キーボードで押下のたびに状態が切り替わるだけのキー（VK_OEM_ATTN〜VK_OEM_ENLW:
+    /// 英数・ひらがな・カタカナ・半角/全角）。離上が来ない・非同期状態が押下のまま残ることがある。
+    /// </summary>
+    private static bool IsToggleOnlyKey(KeyboardHookEventArgs e) =>
+        OperatingSystem.IsWindows() && e.Data.RawCode is >= 0xF0 and <= 0xF4;
 
     private static KeyModifiers ToModifiers(EventMask m)
     {

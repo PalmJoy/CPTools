@@ -118,6 +118,39 @@ public class InputHookRecoveryTests
     }
 
     [Fact]
+    public void MissingReleaseOfKeyWithoutRawCodeDoesNotBlockForever()
+    {
+        using var service = new SharpHookInputService(isKeyPressed: _ => true);
+        int fired = 0;
+        service.DoubleTapped += _ => fired++;
+        Key(service, KeyCode.VcA, 0, true, 0); // 照会できないキーの離上だけ欠ける。
+        Pair(service, 1_000);
+        Assert.Equal(1, fired);
+    }
+
+    [Fact]
+    public void ImeToggleKeyWithoutReleaseDoesNotBlockDoubleTap()
+    {
+        using var service = new SharpHookInputService(isKeyPressed: _ => true); // OS 状態も押下のまま残る想定
+        int fired = 0;
+        service.DoubleTapped += _ => fired++;
+        Key(service, KeyCode.VcUndefined, 0xF3, true, 0); // 半角/全角: 押下のみ
+        Pair(service, 1_000);
+        Assert.Equal(OperatingSystem.IsWindows() ? 1 : 0, fired);
+    }
+
+    [Fact]
+    public void PressedModifiersFollowOsStateEvenIfHookMissedRelease()
+    {
+        var os = KeyModifiers.None;
+        using var service = new SharpHookInputService(currentModifiers: () => os);
+        Key(service, KeyCode.VcLeftControl, 0xA2, true, 0); // 離上が欠ける
+        Assert.Equal(KeyModifiers.None, service.PressedModifiers);
+        os = KeyModifiers.Ctrl;
+        Assert.Equal(KeyModifiers.Ctrl, service.PressedModifiers);
+    }
+
+    [Fact]
     public void WithoutOsQueriesMissingReleaseRemainsBlockedUntilRealRelease()
     {
         using var service = new SharpHookInputService();
