@@ -15,6 +15,8 @@ public sealed class WindowsPlatformServices : IPlatformServices
     public WindowsPlatformServices()
     {
         _input = new SharpHookInputService(
+            // フックの離上が欠ける（Win+L・UAC・昇格ウィンドウなど）と修飾キーが押されたまま残るため、OS の物理状態を照会する。
+            currentModifiers: CurrentModifiers,
             isKeyPressed: code => IsPressed(code),
             isButtonPressed: button => button switch
             {
@@ -28,6 +30,16 @@ public sealed class WindowsPlatformServices : IPlatformServices
     }
 
     private static bool IsPressed(int virtualKey) => (User32.GetAsyncKeyState(virtualKey) & 0x8000) != 0;
+
+    private static KeyModifiers CurrentModifiers()
+    {
+        var m = KeyModifiers.None;
+        if (IsPressed(0x11)) m |= KeyModifiers.Ctrl;   // VK_CONTROL
+        if (IsPressed(0x12)) m |= KeyModifiers.Alt;    // VK_MENU
+        if (IsPressed(0x10)) m |= KeyModifiers.Shift;  // VK_SHIFT
+        if (IsPressed(0x5B) || IsPressed(0x5C)) m |= KeyModifiers.Meta; // VK_LWIN / VK_RWIN
+        return m;
+    }
 
     public IInputHookService InputHook => _input;
     public IHotkeyService Hotkey => _input;
