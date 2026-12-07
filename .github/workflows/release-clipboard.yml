@@ -74,6 +74,11 @@ jobs:
       - name: publish + zip（win-x64 / win-arm64）
         shell: pwsh
         run: powershell -NoProfile -ExecutionPolicy Bypass -File CPClipboard\src\build\publish-win.ps1 -Zip
+      # 検出された zip を公開しない（1.0.7 の win-x64 が公開後に Trojan:Script/Wacatac.C!ml と誤検知された）。
+      # クラウド判定は利用者の環境と一致しないことがあるので、通過しても検出されないことの保証にはならない
+      - name: Microsoft Defender スキャン
+        shell: pwsh
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File Common\build\scan-defender.ps1 -Path CPClipboard\bin\release\*.zip
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: zip-windows
