@@ -27,6 +27,7 @@ public partial class App : Application
     private MonitorSampler? _sampler;
     private MacMonitorSource? _macMonitorSource;
     private bool _requestingProcessAccess;
+    private bool _confirmingPermissions;
     private readonly SampleHistory _history = new();
     private readonly CancellationTokenSource _cancel = new();
     private Task? _sampling;
@@ -71,7 +72,7 @@ public partial class App : Application
         _platform.MouseTrigger.Triggered += (point, time) => DispatchTrigger(point, time, PopupTriggerKind.Mouse);
         _platform.MouseTrigger.PassedThroughDown += point => Dispatcher.UIThread.Post(() =>
         {
-            if (_window?.IsVisible != true || _window.HasOpenMenu || !_hub.Current.Popup.CloseOnOutsideClick || _settings is { IsVisible: true }) return;
+            if (_window?.IsVisible != true || _window.HasOpenMenu || _confirmingPermissions || !_hub.Current.Popup.CloseOnOutsideClick || _settings is { IsVisible: true }) return;
             double scale = _platform.Window.UsesLogicalScreenCoordinates ? 1 : _window.RenderScaling;
             var bounds = new PixelRect(_window.Position, new PixelSize((int)(_window.Bounds.Width * scale), (int)(_window.Bounds.Height * scale)));
             if (!bounds.Contains(new PixelPoint(point.X, point.Y))) HideMonitor();
@@ -104,6 +105,10 @@ public partial class App : Application
         _window.SettingsRequested += OpenSettings;
         _window.ExitRequested += () => _ = QuitAsync();
         _window.HideRequested += HideMonitor;
+        _window.PermissionsRequested += () => { if (OperatingSystem.IsWindows()) RequestMonitorPermissions(_window); else RequestProcessPermissions(); };
+        _window.CanRequestPermissions = () => OperatingSystem.IsMacOS()
+            ? _macMonitorSource?.ProcessAccessStatus is not ("starting" or "active")
+            : !Environment.IsPrivilegedProcess;
         _window.SizeChanged += (_, _) => ClampWindow();
         _appearance = new BoardWindowAppearance(_window, _hub.Current.Appearance, _store.Paths, _platform);
         // Closing is tray minimization; hide effects are driven by HideMonitor, not Close().
@@ -118,7 +123,7 @@ public partial class App : Application
     }
     private void CheckMouseLeave()
     {
-        if (_window?.IsVisible != true || _window.HasOpenMenu || _platform is null || _hub is null || !_hub.Current.Popup.CloseOnMouseLeave) return;
+        if (_window?.IsVisible != true || _window.HasOpenMenu || _confirmingPermissions || _platform is null || _hub is null || !_hub.Current.Popup.CloseOnMouseLeave) return;
         var p = _platform.Window.GetCursorPosition(); double scale = _platform.Window.UsesLogicalScreenCoordinates ? 1 : _window.RenderScaling;
         double d = _hub.Current.Popup.MouseLeaveDistance * scale;
         if (p.X < _window.Position.X - d || p.Y < _window.Position.Y - d || p.X > _window.Position.X + _window.Bounds.Width * scale + d || p.Y > _window.Position.Y + _window.Bounds.Height * scale + d) HideMonitor();
@@ -250,7 +255,7 @@ public partial class App : Application
                     try { _store.Import(contents, DateTime.Now); Restart(); }
                     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException) { Toast.Show(Strings.FormatToast_ImportFailed(ex.Message)); }
                 },
-                Restart: Restart, RequestMonitorPermissions: RequestMonitorPermissions, MonitorStatus: () => _monitorStatus,
+                Restart: Restart, RequestMonitorPermissions: () => RequestMonitorPermissions(_settings), MonitorStatus: () => _monitorStatus,
                 RequestProcessPermissions: RequestProcessPermissions,
                 ReleaseProcessPermissions: () => { if (OperatingSystem.IsMacOS()) _macMonitorSource?.ReleaseProcessAccess(); },
                 ProcessPermissionStatus: () => OperatingSystem.IsMacOS() ? _macMonitorSource?.ProcessAccessStatus ?? "limited"
@@ -271,12 +276,18 @@ public partial class App : Application
         }
         WindowActivation.ShowAndActivate(_permissionGuide, _platform);
     }
-    private async void RequestMonitorPermissions()
+    private async void RequestMonitorPermissions(Window? owner)
     {
-        if (_hub is null || _settings is null) return;
+        if (_hub is null || owner is null || _confirmingPermissions) return;
         if (OperatingSystem.IsWindows())
         {
-            if (!await Dialogs.ConfirmAsync(_settings, MonitorText.T("Administrator permission", "管理者権限"), MonitorText.T("Restart CPSystemMonitor as administrator to collect disk and network top apps? Windows will ask for approval.", "ディスク・通信の最大負荷アプリ取得のため、管理者として再起動します。Windowsの許可画面が表示されます。"), MonitorText.T("Restart", "再起動"))) return;
+            // Keep the monitor (the dialog owner when opened from its menu) from auto-hiding.
+            _confirmingPermissions = true;
+            try
+            {
+                if (!await Dialogs.ConfirmAsync(owner, MonitorText.T("Administrator permission", "管理者権限"), MonitorText.T("Restart CPSystemMonitor as administrator to collect disk and network top apps? Windows will ask for approval.", "ディスク・通信の最大負荷アプリ取得のため、管理者として再起動します。Windowsの許可画面が表示されます。"), MonitorText.T("Restart", "再起動"))) return;
+            }
+            finally { _confirmingPermissions = false; }
             _hub.Update(s => s.Monitor.DetailedAttribution = true, SettingsChange.BoardLayout); _hub.Flush();
             Restart(elevate: true);
         }
@@ -288,9 +299,10 @@ public partial class App : Application
     }
     private async void RequestProcessPermissions()
     {
-        if (_settings is null || _requestingProcessAccess) return;
+        if (_requestingProcessAccess) return;
         if (OperatingSystem.IsWindows())
         {
+            if (_settings is null) return;
             if (await Dialogs.ConfirmAsync(_settings, MonitorText.T("Process statistics permission", "プロセス計測の権限"),
                 MonitorText.T("Restart as administrator to read more system process statistics? Windows will ask for approval. Some protected processes may remain unavailable.",
                     "システムプロセスの取得範囲を広げるため、管理者として再起動します。Windowsの許可画面が表示されます。保護されたプロセスは取得できない場合があります。"),

@@ -30,6 +30,8 @@ internal sealed class MonitorWindow : ChromeWindow
     public event Action? SettingsRequested;
     public event Action? ExitRequested;
     public event Action? HideRequested;
+    public event Action? PermissionsRequested;
+    public Func<bool> CanRequestPermissions { get; set; } = () => true;
     public bool AllowClose { get; set; }
     public bool HasOpenMenu => ContextMenu?.IsOpen == true || _metrics.Any(c => c.ContextMenu?.IsOpen == true);
     public MonitorWindow(SettingsHub hub, SampleHistory history)
@@ -171,6 +173,10 @@ internal sealed class MonitorWindow : ChromeWindow
         }
         menu.Items.Add(new Separator());
         menu.Items.Add(Check(MonitorText.T("Always on top", "最前面に表示"), s.AlwaysOnTop, () => _hub.Update(a => a.Monitor.AlwaysOnTop = !a.Monitor.AlwaysOnTop, SettingsChange.BoardLayout)));
+        var permissions = ActionItem(MonitorText.T("Request permissions…", "権限を要求…"), () => PermissionsRequested?.Invoke());
+        // The state changes without a rebuild, so read it each time the menu is shown.
+        permissions.AttachedToVisualTree += (_, _) => permissions.IsEnabled = CanRequestPermissions();
+        menu.Items.Add(permissions);
         menu.Items.Add(ActionItem(Strings.Common_Settings, () => SettingsRequested?.Invoke()));
         menu.Items.Add(ActionItem(MonitorText.T("Hide", "格納"), () => HideRequested?.Invoke()));
         menu.Items.Add(ActionItem(Loc.Os(Strings.Tray_Quit_Win, Strings.Tray_Quit_Mac), () => ExitRequested?.Invoke()));

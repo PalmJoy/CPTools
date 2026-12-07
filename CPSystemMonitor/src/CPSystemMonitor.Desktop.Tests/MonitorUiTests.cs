@@ -192,6 +192,27 @@ public sealed class MonitorUiTests
         }
         finally { w.Close(); hub.Flush(); if (Directory.Exists(root)) Directory.Delete(root, true); }
     }
+    [AvaloniaFact] public void Context_menu_requests_permissions_and_disables_the_item_when_unavailable()
+    {
+        var (hub, root) = Hub(); bool available = true; int requests = 0;
+        var w = new MonitorWindow(hub, new SampleHistory()) { AllowClose = true, CanRequestPermissions = () => available };
+        w.PermissionsRequested += () => requests++; w.Show();
+        try
+        {
+            var menu = w.ContextMenu!;
+            var item = menu.Items.OfType<MenuItem>().Single(i => i.Header is string h && (h == "Request permissions…" || h == "権限を要求…"));
+            menu.Open(w); Dispatcher.UIThread.RunJobs();
+            Assert.True(item.IsEnabled);
+            item.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+            Assert.Equal(1, requests);
+            menu.Close(); Dispatcher.UIThread.RunJobs();
+            available = false;
+            menu.Open(w); Dispatcher.UIThread.RunJobs();
+            Assert.False(item.IsEnabled);
+            menu.Close();
+        }
+        finally { w.Close(); hub.Flush(); if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
     [AvaloniaFact] public void Compact_fits_twelve_cores_and_wraps_additional_cores_without_clipping()
     {
         var (hub, root) = Hub();
