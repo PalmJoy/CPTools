@@ -10,17 +10,17 @@ function release(version='1.2.0',options={}){
 function setup({releases=[],failure=false,published=false,navigator={platform:'Win32',userAgent:''},lang='ja'}={}){
   const cards=Object.keys(assetNames).map(platform=>{
     const label={textContent:'pending'},size={textContent:''};
-    const link={href:published?`${repo}/releases/download/cpsystemmonitor-v0.1.0/${assetNames[platform]}`:repo+'/tree/main/CPSystemMonitor',classList:{remove(){}},querySelector(){return label;}};
+    const link={href:published?`${repo}/releases/download/cpsystemmonitor-v0.2.2/${assetNames[platform]}`:repo+'/tree/main/CPSystemMonitor',classList:{remove(){}},querySelector(){return label;}};
     return {platform,link,label,size,recommended:false,getAttribute(){return platform;},querySelector(selector){return selector==='[data-download-link]'?link:size;},classList:{toggle(_,value){cards.find(card=>card.platform===platform).recommended=value;}}};
   });
   const preview={src:'assets/standard.png',alt:'Standard'};
   const buttons=['standard','compact'].map(name=>({selected:name==='standard',getAttribute(key){return key==='data-preview-src'?`assets/${name}.png`:name;},addEventListener(_,fn){this.click=fn;},setAttribute(key,value){if(key==='aria-pressed')this.selected=value==='true';}}));
   const nodes={'[data-hero-download]':{href:'#download'},'[data-hero-label]':{textContent:'availability'},'[data-hero-other]':{hidden:true},'[data-release-status]':{textContent:'pending'},'[data-release-link]':{href:repo+'/releases'}};
-  if(published)nodes['[data-downloads]']={getAttribute(){return '0.1.0';}};
-  const radio={};
-  const document={documentElement:{lang},querySelectorAll(selector){return selector==='.dl-item[data-asset]'?cards:buttons;},querySelector(selector){return nodes[selector]||null;},getElementById(id){return id==='monitor-preview'?preview:radio;}};
+  if(published)nodes['[data-downloads]']={getAttribute(){return '0.2.2';}};
+  const radio={},version={textContent:'v0.2.2'};
+  const document={documentElement:{lang},querySelectorAll(selector){return selector==='.dl-item[data-asset]'?cards:selector==='[data-version]'?[version]:buttons;},querySelector(selector){return nodes[selector]||null;},getElementById(id){return id==='monitor-preview'?preview:radio;}};
   const fetch=async()=>{if(failure)throw Error('offline');return{ok:true,json:async()=>releases};};
-  return {cards,nodes,preview,buttons,completed:startMonitorPage({document,navigator,fetch})};
+  return {cards,nodes,preview,buttons,version,completed:startMonitorPage({document,navigator,fetch})};
 }
 test('monitor downloads are isolated from other streams and require all trusted assets',()=>{
   const good=release(),partial=release('2.0.0');partial.assets.pop();
@@ -43,13 +43,15 @@ test('complete releases enable real platform links, size and the detected hero d
   for(const card of r.cards){assert.equal(card.link.href,`${repo}/releases/download/cpsystemmonitor-v1.2.0/${assetNames[card.platform]}`);assert.equal(card.size.textContent,' · 1.0 MB');}
   assert.equal(r.nodes['[data-hero-download]'].href,r.cards[0].link.href);
   assert.match(r.nodes['[data-release-status]'].textContent,/v1\.2\.0/);
+  assert.equal(r.version.textContent,'v1.2.0');
 });
 test('published ZIP links and OS-specific hero survive release API failure or an empty result',async()=>{
   for(const failure of [false,true]){
     const r=setup({published:true,failure});await r.completed;
-    for(const card of r.cards)assert.equal(card.link.href,`${repo}/releases/download/cpsystemmonitor-v0.1.0/${assetNames[card.platform]}`);
+    for(const card of r.cards)assert.equal(card.link.href,`${repo}/releases/download/cpsystemmonitor-v0.2.2/${assetNames[card.platform]}`);
     assert.equal(r.nodes['[data-hero-download]'].href,r.cards[0].link.href);
-    if(failure)assert.match(r.nodes['[data-release-status]'].textContent,/公開済み v0\.1\.0/);
+    assert.equal(r.version.textContent,'v0.2.2');
+    if(failure)assert.match(r.nodes['[data-release-status]'].textContent,/公開済み v0.2.2/);
   }
 });
 test('an untrusted duplicate asset cannot replace the trusted download URL',async()=>{
@@ -73,9 +75,10 @@ test('monitor localized pages keep fallback links useful without JavaScript',()=
     const html=readFileSync(new URL(`../../docs/CPSystemMonitor/${lang}index.html`,import.meta.url),'utf8');
     assert.equal((html.match(/data-download-link/g)||[]).length,3);
     assert.ok(!html.includes('/releases/latest/download/'));
-    for(const name of Object.values(assetNames))assert.ok(html.includes(`/releases/download/cpsystemmonitor-v0.1.0/${name}`));
+    for(const name of Object.values(assetNames))assert.ok(html.includes(`/releases/download/cpsystemmonitor-v0.2.2/${name}`));
     assert.ok(!html.includes('is-pending'));
-    assert.ok(html.includes('data-release-version="0.1.0"'));
+    assert.ok(html.includes('data-release-version="0.2.2"'));
     assert.ok(html.includes('data-release-status'));
+    assert.ok(html.includes('<span data-version>v0.2.2</span>'));
   }
 });

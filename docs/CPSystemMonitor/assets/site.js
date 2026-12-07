@@ -99,6 +99,7 @@ export async function startMonitorPage({document=globalThis.document,navigator=g
     const status=document.querySelector('[data-release-status]');
     if(status)status.textContent=(ja?'公開版: ':'Latest release: ')+'v'+release.tag_name.slice(prefix.length);
     const link=document.querySelector('[data-release-link]');if(link)link.href=repository+'/releases/tag/'+release.tag_name;
+    document.querySelectorAll('[data-version]').forEach(node=>{node.textContent='v'+release.tag_name.slice(prefix.length);});
     updatePlatform(await platformReady);
   }catch{showReleaseLookupFailure();}
   finally{await platformReady;}

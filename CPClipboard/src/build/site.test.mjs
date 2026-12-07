@@ -6,7 +6,7 @@ import {selectRelease} from '../../../Common/Web/release-selection.js';
 const code=readFileSync(new URL('../../../docs/CPClipboard/assets/site.js',import.meta.url),'utf8').replace(/^import .*;\n/, '');
 const base='https://github.com/PalmJoy/CPTools/releases/download/';
 const ids=['win-x64','win-arm64','macos-arm64'];
-const published='cpclipboard-v1.0.5';
+const published='cpclipboard-v1.0.8';
 function start(response,navigator={},lang='en'){
   const html=readFileSync(new URL(`../../../docs/CPClipboard/${lang==='ja'?'ja/':''}index.html`,import.meta.url),'utf8');
   const cards=ids.map(rid=>{
@@ -16,7 +16,7 @@ function start(response,navigator={},lang='en'){
     const card={rid,link,size,recommended:false,getAttribute:()=>rid,querySelector:s=>s==='a[href]'?link:size};
     card.classList={toggle(_,value){card.recommended=value;}};return card;
   });
-  const status={textContent:'Latest release: v1.0.5'},hero={href:'#download'},label={textContent:'Download'},other={hidden:true};
+  const status={textContent:'Latest release: v1.0.8'},hero={href:'#download'},label={textContent:'Download'},other={hidden:true};
   const elements={'[data-release-status]':status,'[data-hero-download]':hero,'[data-hero-label]':label,'[data-hero-other]':other};
   const document={documentElement:{lang},querySelector:s=>elements[s]??null,querySelectorAll:s=>s==='.dl-item[data-asset]'?cards:[],getElementById:()=>null};
   const fetch=typeof response==='function'?response:async()=>response;
